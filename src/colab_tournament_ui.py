@@ -113,13 +113,13 @@ function tsState() {{
 function tsNotify(winnerId) {{
   const msg = document.getElementById("ts-msg");
   msg.style.display = "block";
-  msg.textContent = `マスター音声を確定中: ${{winnerId}} ...`;
+  msg.textContent = `参照音声を確定中: ${{winnerId}} ...`;
   if (window.google && google.colab && google.colab.kernel) {{
     google.colab.kernel.invokeFunction("{select_cb}", [winnerId], {{}})
-      .then(() => {{ msg.textContent = `確定しました: ${{winnerId}}（マスター音声を保存済み・次のセルへ進めます）`; }})
-      .catch(err => {{ msg.textContent = `確定: ${{winnerId}}（保存エラー: ${{err}}）`; }});
+      .then(() => {{ msg.textContent = `確定しました: ${{winnerId}}。参照音声を保存済みです。次のセルへ進めます。`; }})
+      .catch(err => {{ msg.textContent = `確定: ${{winnerId}} / 保存エラー: ${{err}}`; }});
   }} else {{
-    msg.textContent = `確定しました: ${{winnerId}}（ローカルプレビューモード）`;
+    msg.textContent = `確定しました: ${{winnerId}} / ローカルプレビュー`;
   }}
 }}
 async function tsRender() {{
@@ -164,18 +164,18 @@ tsRender();
 
 def render_colab_tournament(
     meta: dict[str, Any],
-    save_dir: str | Path = "/content/master_voices",
-    master_name: str = "master_voice",
+    save_dir: str | Path = "/content/reference_voices",
+    reference_name: str = "reference_voice",
     on_select: Callable[[Path, dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Colab 上でオンデマンド型トーナメントUIを表示し、確定結果を無圧縮WAVで保存する。"""
+    """Colab 上でオンデマンド型トーナメントUIを表示し、確定結果を参照音声WAVで保存する。"""
     from IPython.display import HTML, JSON, display
 
-    state: dict[str, Any] = {"selected_id": None, "master_wav": None}
+    state: dict[str, Any] = {"selected_id": None, "reference_wav": None}
     items_by_id = {it["id"]: it for it in meta["items"]}
     dest_dir = Path(save_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    select_cb = "tts_shuffle.select_master"
+    select_cb = "tts_shuffle.select_reference"
     audio_cb = "tts_shuffle.get_audio"
 
     def _on_get_audio(vid: str) -> Any:
@@ -185,8 +185,8 @@ def render_colab_tournament(
 
     def _on_select(winner_id: str) -> None:
         item = items_by_id[winner_id]
-        dst_wav = dest_dir / f"{master_name}.wav"
-        dst_meta = dest_dir / f"{master_name}.json"
+        dst_wav = dest_dir / f"{reference_name}.wav"
+        dst_meta = dest_dir / f"{reference_name}.json"
         shutil.copy2(item["wav_path"], dst_wav)
         dst_meta.write_text(
             json.dumps(
@@ -201,8 +201,8 @@ def render_colab_tournament(
             encoding="utf-8",
         )
         state["selected_id"] = winner_id
-        state["master_wav"] = str(dst_wav)
-        print(f"[master] 保存完了: {dst_wav} (元: {winner_id})")
+        state["reference_wav"] = str(dst_wav)
+        print(f"[reference] 保存完了: {dst_wav} / 元ID: {winner_id}")
         if on_select:
             on_select(dst_wav, item)
 

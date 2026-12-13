@@ -158,8 +158,8 @@ function kpSave() {{
         const d = res && res.data && res.data["application/json"] ? res.data["application/json"] : {{}};
         document.getElementById("kp-cnt").textContent = `キープ数: ${{d.total ?? "?"}} / {MAX_KEEP} 本`;
         msg.textContent = d.skipped_cap
-          ? `${{d.added}} 本追加（上限 {MAX_KEEP} 本に達したため一部スキップ）。セル5へ進んでください。`
-          : `${{d.added}} 本を追加しました（合計 ${{d.total}} / {MAX_KEEP} 本）。`;
+          ? `${{d.added}} 本追加しました。上限 {MAX_KEEP} 本に達したため一部スキップしています。セル5へ進んでください。`
+          : `${{d.added}} 本を追加しました。合計 ${{d.total}} / {MAX_KEEP} 本です。`;
       }})
       .catch(err => {{ msg.textContent = `保存エラー: ${{err}}`; }});
   }} else {{
@@ -198,7 +198,7 @@ def render_keep_picker(
             existing.add(vid)
             added += 1
         save_keep_pool(pool, dest)
-        print(f"[keep] {added} 本追加（キープ数 {len(pool)} / {MAX_KEEP} 本）")
+        print(f"[keep] {added} 本追加 / キープ数 {len(pool)} / {MAX_KEEP} 本")
         return JSON({"added": added, "total": len(pool), "skipped_cap": skipped_cap})
 
     try:
