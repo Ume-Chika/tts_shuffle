@@ -1,11 +1,10 @@
-"""Irodori-TTS v5 参照音声ガチャのプリセット定義と生成ロジック。"""
+"""Irodori-TTS v5 参照音声ガチャのプロンプト組み立て・生成・クローン試聴ロジック。"""
 
 from __future__ import annotations
 
 import json
-import os
+import random
 import time
-from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -18,42 +17,76 @@ DEFAULT_NEUTRAL_TEXT = (
     "明日もまた、穏やかで心地よい一日になるといいなと思います。"
 )
 
-
-@dataclass(frozen=True)
-class VoicePreset:
-    key: str
-    label: str
-    voice_caption: str
-    style_caption: str
-    cfg_scale_voice: float = 3.0
-
-
-PRESETS: dict[str, VoicePreset] = {
-    "honwaka_heroine": VoicePreset(
-        key="honwaka_heroine",
-        label="ほんわか・ヒロイン寄り（日本語・おすすめ）",
-        voice_caption="可愛らしく柔らかな響きを持つ、やや高めの若い女性の声。耳当たりの良い、優しく落ち着いた質感。",
-        style_caption="感情の起伏を抑えた、穏やかでほんわかとした静かな語り口。一定のペースで優しく話す。",
-    ),
-    "clear_narrator": VoicePreset(
-        key="clear_narrator",
-        label="ほんわか・クリア朗読寄り（日本語・安定）",
-        voice_caption="可愛らしく柔らかな響きを持つ、やや高めの若い女性の声。濁りのないクリアでなめらかな質感、耳当たりの良い落ち着いた音色。",
-        style_caption="感情の起伏を抑えた、穏やかでほんわかとした静かな語り口。一定のゆっくりしたペースで、力を抜いて優しく話す。",
-    ),
-    "studio_intellectual": VoicePreset(
-        key="studio_intellectual",
-        label="知的・スタジオクリア寄り（英語指定）",
-        voice_caption="A calm, gentle young adult female voice with a clear, smooth mid-high pitch, soft resonance, lightly breathy texture, and clean studio-like clarity.",
-        style_caption="Quiet, composed, soothing and flat-toned delivery at a slow, steady pace, avoiding cheerful or energetic inflection.",
-    ),
-    "calm_deep_male": VoicePreset(
-        key="calm_deep_male",
-        label="落ち着いた低音男性（重厚・静か）",
-        voice_caption="温かみのある深い響きと、滑らかで重厚な低音域を持つ大人の男性の声。濁りのない落ち着いた質感。",
-        style_caption="静かに冷静さを保つように、一定のゆっくりしたテンポで淡々と穏やかに語りかける。",
-    ),
+GENDER_MAP = {"女性": "女性", "男性": "男性", "指定しない": ""}
+AGE_MAP = {
+    "若い（10〜20代）": "若い",
+    "大人（20〜30代）": "大人の",
+    "落ち着いた大人（30〜50代）": "落ち着いた大人の",
+    "年配": "年配の",
+    "指定しない": "",
 }
+PITCH_MAP = {
+    "高め": "高めの",
+    "やや高め": "やや高めの",
+    "中音域": "中音域の",
+    "やや低め": "やや低めの",
+    "低め": "重厚な低音域の",
+    "指定しない": "",
+}
+IMPRESSION_MAP = {
+    "かわいい・ほんわか": "可愛らしく柔らかな響きを持つ、耳当たりの良い質感",
+    "クリア・透明感": "澄んだ透明感のある響きを持つ、濁りのないなめらかな質感",
+    "知的・クール": "凛として落ち着いたクリアな響きを持つ、洗練された質感",
+    "かっこいい・重厚": "温かみのある深い響きと芯のある、滑らかで重厚な質感",
+    "温かみ・優しい": "温かみのある穏やかな響きを持つ、柔らかく優しい質感",
+    "指定しない": "",
+}
+BREATH_MAP = {
+    "ほんのり息混じり": "わずかに息が混じる優しい音色",
+    "ささやき寄り（息多め）": "繊細で息の多い柔らかな音色",
+    "クリア（息少なめ）": "輪郭がはっきりしたクリアな音色",
+    "指定しない": "",
+}
+STYLE_MAP = {
+    "穏やか・ほんわか（寝落ちおすすめ）": "感情の起伏を抑えた、穏やかでほんわかとした静かな語り口。一定のゆっくりしたペースで優しく話す。",
+    "フラットな朗読": "感情の起伏を抑えた、落ち着いた淡々とした朗読。一定のペースで明瞭かつ穏やかに話す。",
+    "静かで落ち着いた語り": "静かな部屋で穏やかに語りかけるような、力を抜いた落ち着いた話し方。一定のゆっくりしたペースで話す。",
+    "指定しない": "",
+}
+
+
+def build_captions(
+    gender: str = "女性",
+    age: str = "若い（10〜20代）",
+    pitch: str = "やや高め",
+    impression: str = "かわいい・ほんわか",
+    breathiness: str = "ほんのり息混じり",
+    style_tone: str = "穏やか・ほんわか（寝落ちおすすめ）",
+    custom_age_text: str = "",
+    custom_voice_override: str = "",
+    custom_style_override: str = "",
+) -> tuple[str | None, str | None]:
+    """フォーム選択値から Irodori-TTS v5 用の voice_caption / style_caption を組み立てる。"""
+    if custom_voice_override.strip():
+        voice_caption: str | None = custom_voice_override.strip()
+    else:
+        g = GENDER_MAP.get(gender, "")
+        a = f"{custom_age_text.strip()}の" if custom_age_text.strip() else AGE_MAP.get(age, "")
+        p = PITCH_MAP.get(pitch, "")
+        imp = IMPRESSION_MAP.get(impression, "")
+        br = BREATH_MAP.get(breathiness, "")
+
+        who = f"{p}{a}{g}の声".strip() if (p or a or g) else ""
+        parts = [x for x in (who, imp, br) if x]
+        voice_caption = "。".join(parts) + "。" if parts else None
+
+    if custom_style_override.strip():
+        style_caption: str | None = custom_style_override.strip()
+    else:
+        st = STYLE_MAP.get(style_tone, "")
+        style_caption = st or None
+
+    return voice_caption, style_caption
 
 
 def load_runtime(checkpoint: str = "Aratako/Irodori-TTS-v5-Small") -> Any:
@@ -72,34 +105,33 @@ def load_runtime(checkpoint: str = "Aratako/Irodori-TTS-v5-Small") -> Any:
 
 def run_gacha(
     runtime: Any,
-    preset_key: str,
-    count: int = 8,
-    out_dir: str | Path = "/content/gacha_out",
-    seed_base: int = 1001,
-    custom_voice_caption: str = "",
-    custom_style_caption: str = "",
+    voice_caption: str | None,
+    style_caption: str | None,
+    count: int = 4,
+    out_dir: str | Path = "/content/gacha_batch",
+    seed_base: int | None = None,
+    cfg_scale_voice: float = 3.0,
     text: str = DEFAULT_NEUTRAL_TEXT,
+    batch_tag: str = "",
 ) -> dict[str, Any]:
-    """指定プリセットで参照音声を count 本生成し、メタデータを保存する。"""
+    """指定キャプションで参照音声を count 本生成し、メタデータを保存する。"""
     from irodori_tts.inference_runtime import SamplingRequest, save_wav
-
-    preset = PRESETS[preset_key]
-    voice_caption = custom_voice_caption.strip() or preset.voice_caption
-    style_caption = custom_style_caption.strip() or preset.style_caption
 
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
+    tag = batch_tag or time.strftime("%H%M%S")
+    base = seed_base if (seed_base is not None and seed_base > 0) else random.randint(1000, 90000)
 
     items: list[dict[str, Any]] = []
     for i in range(count):
-        vid = f"voice_{i + 1:02d}"
-        seed = seed_base + i * 17
+        vid = f"b{tag}_{i + 1:02d}"
+        seed = base + i * 17
         ts = time.time()
         req = SamplingRequest(
             text=text,
             voice_caption=voice_caption,
             style_caption=style_caption,
-            cfg_scale_voice=preset.cfg_scale_voice,
+            cfg_scale_voice=cfg_scale_voice,
             seed=seed,
         )
         res = runtime.synthesize(req)
@@ -111,27 +143,28 @@ def run_gacha(
         wav_file = out_path / f"{vid}.wav"
         save_wav(str(wav_file), audio, sr)
 
-        item = {
+        items.append({
             "id": vid,
             "wav_path": str(wav_file),
-            "preset": preset_key,
             "seed": seed,
+            "voice_caption": voice_caption,
+            "style_caption": style_caption,
             "duration_sec": dur,
             "gen_sec": elapsed,
             "sample_rate": sr,
-        }
-        items.append(item)
-        print(f"[gacha] {vid} ({i + 1}/{count}): {dur}s (生成 {elapsed}s)")
+        })
+        print(f"[gacha] {vid} ({i + 1}/{count}): {dur}s (生成 {elapsed}s, seed={seed})")
 
     meta = {
-        "preset": asdict(preset),
+        "batch_tag": tag,
         "voice_caption": voice_caption,
         "style_caption": style_caption,
         "text": text,
         "items": items,
     }
-    meta_path = out_path / "gacha_meta.json"
-    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out_path / f"batch_{tag}.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return meta
 
 
@@ -146,7 +179,6 @@ def preview_clone(
 
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
-
     cases = [
         ("plain_3words", "素のクローン（3単語）", "鉛筆。カヌー。かぼちゃ。", None, 5.0),
         (
@@ -160,11 +192,7 @@ def preview_clone(
     outputs: list[dict[str, str]] = []
     for cid, title, text, style, cfg_spk in cases:
         req = SamplingRequest(
-            text=text,
-            ref_wav=str(ref_wav),
-            style_caption=style,
-            cfg_scale_speaker=cfg_spk,
-            seed=2026,
+            text=text, ref_wav=str(ref_wav), style_caption=style, cfg_scale_speaker=cfg_spk, seed=2026
         )
         res = runtime.synthesize(req)
         wav_file = out_path / f"{cid}.wav"

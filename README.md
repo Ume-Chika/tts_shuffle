@@ -6,17 +6,18 @@
 
 ## 構成
 
-- `notebooks/01_voice_gacha.ipynb`: Colab GUI で Irodori-TTS v5-Small の参照音声ガチャ〜A vs B トーナメント選定〜試し聴きまで行うノートブック
-- `src/voice_gacha.py`: プリセット定義・参照音声生成・クローン試聴ロジック
-- `src/colab_tournament_ui.py`: Colab 出力セル内完結の A vs B トーナメント UI
+- `notebooks/01_voice_gacha.ipynb`: Colab GUI で Irodori-TTS v5-Small の参照音声ガチャ〜キープ〜トーナメント選定〜試し聴きまで行うノートブック
+- `src/voice_gacha.py`: プロンプト組み立て・参照音声生成・クローン試聴ロジック
+- `src/colab_keep_ui.py`: セル内で試聴・キープ箱へ追加する UI
+- `src/colab_tournament_ui.py`: キープ箱の音声で A vs B トーナメントを行う UI
 
 ## 使い方（参照音声ガチャ）
 
-1. `notebooks/01_voice_gacha.ipynb` を Google Colab（推奨 GPU: L4 または T4）で開く。
-2. **セル1** で環境セットアップと Google Drive 接続を実行（初回約2分）。
-3. **セル2** のフォームでプリセットと本数（既定 8 本）を選び、参照音声ガチャを実行（L4 で約1分）。
-4. **セル3** のセル内トーナメント（先頭6秒プレビュー＋A vs B 比較）でマスター音声を確定（48kHz WAV が Google Drive へ自動保存）。
-5. **セル4** でシャッフル単語のクローン試し聴きを確認し、**セル5** で GPU ランタイムを解放。
+1. 上記 **Open in Colab** からノートブックを開く（GPU: T4 / L4）。
+2. **セル1** で環境セットアップ（Google Drive 連携オフでも試用可能）。
+3. **セル2〜4 をループ**: 性別・年齢・声域・雰囲気を選んで数本ずつ生成し、気に入った音声だけキープ箱へ保存。
+4. **セル5** でキープ箱に溜まった音声の A vs B トーナメントを行い、マスター参照音声（48kHz WAV）を確定。
+5. **セル6** でシャッフル単語の試し聴き（＋任意でPCへ直接ダウンロード）、**セル7** で GPU を解放。
 
 ## ライセンス・利用上の注意
 

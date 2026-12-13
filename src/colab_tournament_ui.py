@@ -186,7 +186,15 @@ def render_colab_tournament(
         dst_meta = dest_dir / f"{master_name}.json"
         shutil.copy2(item["wav_path"], dst_wav)
         dst_meta.write_text(
-            json.dumps({**item, "voice_caption": meta["voice_caption"], "style_caption": meta["style_caption"]}, ensure_ascii=False, indent=2),
+            json.dumps(
+                {
+                    **item,
+                    "voice_caption": item.get("voice_caption") or meta.get("voice_caption"),
+                    "style_caption": item.get("style_caption") or meta.get("style_caption"),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
             encoding="utf-8",
         )
         state["selected_id"] = winner_id
