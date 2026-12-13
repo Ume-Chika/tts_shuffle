@@ -1,17 +1,42 @@
-"""Colab 出力セル内で生成バッチを試聴し、キープ箱へ追加する UI。"""
+"""Colab 出力セル内で生成バッチを試聴し、キープ箱（上限20本）へ追加・ZIP退避する UI。"""
 
 from __future__ import annotations
 
+import base64
 import json
 import shutil
+import subprocess
+import zipfile
 from pathlib import Path
 from typing import Any
 
-from src.colab_tournament_ui import encode_audio_data_uri
+MAX_KEEP = 20
+
+
+def ensure_preview_mp3(wav_path: str | Path) -> Path:
+    """試聴用の軽量モノラル MP3 (64kbps) をキャッシュ生成して返す。"""
+    src = Path(wav_path)
+    mp3 = src.with_suffix(".preview.mp3")
+    if mp3.exists():
+        return mp3
+    if shutil.which("ffmpeg"):
+        proc = subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-ac", "1", "-b:a", "64k", str(mp3)],
+            capture_output=True,
+        )
+        if proc.returncode == 0 and mp3.exists():
+            return mp3
+    return src
+
+
+def encode_preview_uri(wav_path: str | Path) -> str:
+    """軽量プレビュー音声を base64 Data URI にして返す。"""
+    p = ensure_preview_mp3(wav_path)
+    mime = "audio/mpeg" if p.suffix == ".mp3" else "audio/wav"
+    return f"data:{mime};base64,{base64.b64encode(p.read_bytes()).decode('ascii')}"
 
 
 def load_keep_pool(keep_dir: str | Path = "/content/keep_pool") -> list[dict[str, Any]]:
-    """キープ箱に保存されている音声メタデータ一覧を返す。"""
     index_file = Path(keep_dir) / "keep_pool.json"
     if not index_file.exists():
         return []
@@ -19,12 +44,38 @@ def load_keep_pool(keep_dir: str | Path = "/content/keep_pool") -> list[dict[str
 
 
 def save_keep_pool(items: list[dict[str, Any]], keep_dir: str | Path = "/content/keep_pool") -> None:
-    """キープ箱のメタデータ一覧を保存する。"""
     dest = Path(keep_dir)
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "keep_pool.json").write_text(
         json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+
+
+def export_keep_zip(keep_dir: str | Path = "/content/keep_pool", zip_path: str | Path = "/content/keep_pool_backup.zip") -> Path:
+    """キープ箱の無圧縮 WAV とメタデータを ZIP にまとめる。"""
+    src = Path(keep_dir)
+    out = Path(zip_path)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(src.glob("*")):
+            if f.is_file() and not f.name.endswith(".preview.mp3"):
+                zf.write(f, arcname=f.name)
+    return out
+
+
+def import_keep_zip(zip_path: str | Path, keep_dir: str | Path = "/content/keep_pool") -> list[dict[str, Any]]:
+    """バックアップ ZIP からキープ箱を復元し、wav_path を現在ディレクトリへ補正する。"""
+    dest = Path(keep_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        zf.extractall(dest)
+    items = load_keep_pool(dest)
+    for it in items:
+        it["wav_path"] = str(dest / f"{it['id']}.wav")
+        if Path(it["wav_path"]).exists():
+            ensure_preview_mp3(it["wav_path"])
+    items = items[:MAX_KEEP]
+    save_keep_pool(items, dest)
+    return items
 
 
 def build_keep_picker_html(
@@ -33,11 +84,7 @@ def build_keep_picker_html(
     callback_name: str = "tts_shuffle.add_to_keep",
     preview_sec: int = 6,
 ) -> str:
-    """生成バッチからキープ対象をチェックして保存する HTML を返す。"""
-    payload = [
-        {"id": it["id"], "seed": it.get("seed", ""), "uri": encode_audio_data_uri(it["wav_path"])}
-        for it in items
-    ]
+    payload = [{"id": it["id"], "uri": encode_preview_uri(it["wav_path"])} for it in items]
     data_json = json.dumps(payload, ensure_ascii=False)
     return f"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="UTF-8"><style>
@@ -54,7 +101,7 @@ def build_keep_picker_html(
   .kp-msg {{ margin-top:10px; padding:9px 12px; border-radius:8px; background:#16241d; border:1px solid #2b5c42; color:#b8f0d0; font-size:0.86rem; display:none; }}
 </style></head><body>
 <div class="kp-wrap">
-  <div class="kp-head"><strong>今回生成した音声からキープを選ぶ</strong><span id="kp-cnt">現在のキープ数: {current_keep_count} 本</span></div>
+  <div class="kp-head"><strong>今回生成した音声からキープを選ぶ</strong><span id="kp-cnt">キープ数: {current_keep_count} / {MAX_KEEP} 本</span></div>
   <div class="kp-grid" id="kp-grid"></div>
   <div class="kp-row">
     <button class="kp-btn" onclick="kpSave()">チェックした音声をキープ箱に保存</button>
@@ -104,13 +151,15 @@ function kpSave() {{
   const msg = document.getElementById("kp-msg");
   msg.style.display = "block";
   if (!ids.length) {{ msg.textContent = "キープする音声にチェックを入れてください。"; return; }}
-  msg.textContent = `キープ箱へ保存中 (${{ids.length}} 本)...`;
+  msg.textContent = `キープ箱へ保存中...`;
   if (window.google && google.colab && google.colab.kernel) {{
     google.colab.kernel.invokeFunction("{callback_name}", [ids], {{}})
       .then((res) => {{
-        const total = res && res.data && res.data["application/json"] ? res.data["application/json"].total : "?";
-        document.getElementById("kp-cnt").textContent = `現在のキープ数: ${{total}} 本`;
-        msg.textContent = `${{ids.length}} 本をキープ箱へ追加しました（合計 ${{total}} 本）。セル2〜4で追加生成するか、セル5へ進めます。`;
+        const d = res && res.data && res.data["application/json"] ? res.data["application/json"] : {{}};
+        document.getElementById("kp-cnt").textContent = `キープ数: ${{d.total ?? "?"}} / {MAX_KEEP} 本`;
+        msg.textContent = d.skipped_cap
+          ? `${{d.added}} 本追加（上限 {MAX_KEEP} 本に達したため一部スキップ）。セル5へ進んでください。`
+          : `${{d.added}} 本を追加しました（合計 ${{d.total}} / {MAX_KEEP} 本）。`;
       }})
       .catch(err => {{ msg.textContent = `保存エラー: ${{err}}`; }});
   }} else {{
@@ -124,7 +173,6 @@ def render_keep_picker(
     batch_meta: dict[str, Any],
     keep_dir: str | Path = "/content/keep_pool",
 ) -> list[dict[str, Any]]:
-    """Colab 上でキープ選択UIを表示し、選択された音声を keep_dir へコピー保存する。"""
     from IPython.display import HTML, JSON, display
 
     dest = Path(keep_dir)
@@ -135,20 +183,23 @@ def render_keep_picker(
     def _on_add(selected_ids: list[str]) -> Any:
         pool = load_keep_pool(dest)
         existing = {x["id"] for x in pool}
-        added = 0
+        added, skipped_cap = 0, False
         for vid in selected_ids:
             if vid in existing or vid not in items_by_id:
                 continue
+            if len(pool) >= MAX_KEEP:
+                skipped_cap = True
+                break
             src = items_by_id[vid]
             dst_wav = dest / f"{vid}.wav"
             shutil.copy2(src["wav_path"], dst_wav)
-            entry = {**src, "wav_path": str(dst_wav)}
-            pool.append(entry)
+            ensure_preview_mp3(dst_wav)
+            pool.append({**src, "wav_path": str(dst_wav)})
             existing.add(vid)
             added += 1
         save_keep_pool(pool, dest)
-        print(f"[keep] {added} 本追加（キープ箱 合計 {len(pool)} 本）")
-        return JSON({"added": added, "total": len(pool)})
+        print(f"[keep] {added} 本追加（キープ数 {len(pool)} / {MAX_KEEP} 本）")
+        return JSON({"added": added, "total": len(pool), "skipped_cap": skipped_cap})
 
     try:
         from google.colab import output  # type: ignore

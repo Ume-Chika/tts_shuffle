@@ -1,44 +1,29 @@
-"""Colab 出力セル内で完結する A vs B 参照音声トーナメント UI。"""
+"""Colab 出力セル内で完結するオンデマンド配信型 A vs B トーナメント UI。"""
 
 from __future__ import annotations
 
-import base64
 import json
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
-
-def encode_audio_data_uri(wav_path: str | Path) -> str:
-    """試聴用に軽量MP3(96kbps)へ変換し base64 Data URI を返す（失敗時はWAV）。"""
-    path = Path(wav_path)
-    if shutil.which("ffmpeg"):
-        proc = subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", str(path), "-b:a", "96k", "-f", "mp3", "pipe:1"],
-            capture_output=True,
-        )
-        if proc.returncode == 0 and proc.stdout:
-            b64 = base64.b64encode(proc.stdout).decode("ascii")
-            return f"data:audio/mpeg;base64,{b64}"
-    b64 = base64.b64encode(path.read_bytes()).decode("ascii")
-    return f"data:audio/wav;base64,{b64}"
+from src.colab_keep_ui import encode_preview_uri
 
 
 def build_tournament_html(
     items: list[dict[str, Any]],
-    callback_name: str = "tts_shuffle.select_master",
+    select_cb: str = "tts_shuffle.select_master",
+    audio_cb: str = "tts_shuffle.get_audio",
+    on_demand: bool = True,
     preview_sec: int = 6,
 ) -> str:
-    """任意本数に対応したブラインド A vs B トーナメント HTML を生成する。"""
-    payload = [
-        {"id": it["id"], "uri": encode_audio_data_uri(it["wav_path"])}
-        for it in items
-    ]
-    data_json = json.dumps(payload, ensure_ascii=False)
+    """ブラインド A vs B トーナメント HTML を生成（on_demand=True で音声埋め込みゼロ）。"""
+    ids_json = json.dumps([it["id"] for it in items], ensure_ascii=False)
+    preloaded = {} if on_demand else {it["id"]: encode_preview_uri(it["wav_path"]) for it in items}
+    cache_json = json.dumps(preloaded, ensure_ascii=False)
     return f"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="UTF-8"><style>
-  .ts-wrap {{ font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; background:#111318; color:#e8ecf1; padding:18px; border-radius:12px; max-width:820px; }}
+  .ts-wrap {{ font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif; background:#111318; color:#e8ecf1; padding:18px; border-radius:12px; max-width:820px; }}
   .ts-top {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; font-size:0.9rem; color:#9aa4b2; }}
   .ts-bar {{ background:#1f2533; height:7px; border-radius:999px; overflow:hidden; margin-bottom:14px; }}
   .ts-fill {{ background:#5b9bff; height:100%; width:0%; transition:width .25s; }}
@@ -85,16 +70,26 @@ def build_tournament_html(
   <div class="ts-msg" id="ts-msg"></div>
 </div>
 <script>
-const TS_DATA = {data_json};
-const TS_MAP = Object.fromEntries(TS_DATA.map(x => [x.id, x.uri]));
-const TS_TOTAL = Math.max(1, TS_DATA.length - 1);
+const TS_IDS = {ids_json};
+const TS_CACHE = {cache_json};
+const TS_TOTAL = Math.max(1, TS_IDS.length - 1);
 let tsHist = [];
 let tsTimer = null;
 const aa = document.getElementById("ts-aa"), ab = document.getElementById("ts-ab");
-aa.addEventListener("play", () => {{ ab.pause(); }});
-ab.addEventListener("play", () => {{ aa.pause(); }});
+aa.addEventListener("play", () => ab.pause());
+ab.addEventListener("play", () => aa.pause());
 
 function tsStopAll() {{ clearTimeout(tsTimer); aa.pause(); ab.pause(); }}
+async function tsLoadUri(id) {{
+  if (TS_CACHE[id]) return TS_CACHE[id];
+  if (window.google && google.colab && google.colab.kernel) {{
+    const res = await google.colab.kernel.invokeFunction("{audio_cb}", [id], {{}});
+    const uri = res && res.data && res.data["application/json"] ? res.data["application/json"].uri : "";
+    if (uri) TS_CACHE[id] = uri;
+    return uri;
+  }}
+  return "";
+}}
 function tsPreview(side) {{
   tsStopAll();
   const el = side === "A" ? aa : ab;
@@ -102,7 +97,7 @@ function tsPreview(side) {{
   tsTimer = setTimeout(() => el.pause(), {preview_sec * 1000});
 }}
 function tsState() {{
-  let pool = TS_DATA.map(x => x.id), idx = 0, round = 1;
+  let pool = [...TS_IDS], idx = 0, round = 1;
   while (pool.length > 1) {{
     const next = [];
     for (let i = 0; i < pool.length; i += 2) {{
@@ -120,14 +115,14 @@ function tsNotify(winnerId) {{
   msg.style.display = "block";
   msg.textContent = `マスター音声を確定中: ${{winnerId}} ...`;
   if (window.google && google.colab && google.colab.kernel) {{
-    google.colab.kernel.invokeFunction("{callback_name}", [winnerId], {{}})
+    google.colab.kernel.invokeFunction("{select_cb}", [winnerId], {{}})
       .then(() => {{ msg.textContent = `確定しました: ${{winnerId}}（マスター音声を保存済み・次のセルへ進めます）`; }})
       .catch(err => {{ msg.textContent = `確定: ${{winnerId}}（保存エラー: ${{err}}）`; }});
   }} else {{
     msg.textContent = `確定しました: ${{winnerId}}（ローカルプレビューモード）`;
   }}
 }}
-function tsRender() {{
+async function tsRender() {{
   tsStopAll();
   const st = tsState();
   if (st.done) {{
@@ -139,11 +134,13 @@ function tsRender() {{
   }}
   document.getElementById("ts-arena").style.display = "block";
   document.getElementById("ts-msg").style.display = "none";
-  document.getElementById("ts-step").textContent = `第 ${{st.step}} / ${{TS_TOTAL}} 試合（R${{st.round}}）`;
+  document.getElementById("ts-step").textContent = `第 ${{st.step}} / ${{TS_TOTAL}} 試合（R${{st.round}}）読み込み中...`;
   document.getElementById("ts-fill").style.width = `${{((st.step - 1) / TS_TOTAL) * 100}}%`;
   document.getElementById("ts-la").textContent = st.a;
   document.getElementById("ts-lb").textContent = st.b;
-  aa.src = TS_MAP[st.a]; ab.src = TS_MAP[st.b];
+  const [ua, ub] = await Promise.all([tsLoadUri(st.a), tsLoadUri(st.b)]);
+  aa.src = ua; ab.src = ub;
+  document.getElementById("ts-step").textContent = `第 ${{st.step}} / ${{TS_TOTAL}} 試合（R${{st.round}}）`;
 }}
 function tsPick(side) {{
   const st = tsState(); if (st.done) return;
@@ -171,14 +168,20 @@ def render_colab_tournament(
     master_name: str = "master_voice",
     on_select: Callable[[Path, dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Colab 上でトーナメントUIを表示し、選択結果を無圧縮WAVで保存する。"""
-    from IPython.display import HTML, display
+    """Colab 上でオンデマンド型トーナメントUIを表示し、確定結果を無圧縮WAVで保存する。"""
+    from IPython.display import HTML, JSON, display
 
     state: dict[str, Any] = {"selected_id": None, "master_wav": None}
     items_by_id = {it["id"]: it for it in meta["items"]}
     dest_dir = Path(save_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    cb_name = "tts_shuffle.select_master"
+    select_cb = "tts_shuffle.select_master"
+    audio_cb = "tts_shuffle.get_audio"
+
+    def _on_get_audio(vid: str) -> Any:
+        item = items_by_id.get(vid)
+        uri = encode_preview_uri(item["wav_path"]) if item else ""
+        return JSON({"id": vid, "uri": uri})
 
     def _on_select(winner_id: str) -> None:
         item = items_by_id[winner_id]
@@ -199,16 +202,19 @@ def render_colab_tournament(
         )
         state["selected_id"] = winner_id
         state["master_wav"] = str(dst_wav)
-        print(f"[master] 保存完了: {dst_wav} (元: {winner_id}, seed={item['seed']})")
+        print(f"[master] 保存完了: {dst_wav} (元: {winner_id})")
         if on_select:
             on_select(dst_wav, item)
 
+    is_colab = False
     try:
         from google.colab import output  # type: ignore
 
-        output.register_callback(cb_name, _on_select)
+        output.register_callback(audio_cb, _on_get_audio)
+        output.register_callback(select_cb, _on_select)
+        is_colab = True
     except ImportError:
         pass
 
-    display(HTML(build_tournament_html(meta["items"], callback_name=cb_name)))
+    display(HTML(build_tournament_html(meta["items"], select_cb=select_cb, audio_cb=audio_cb, on_demand=is_colab)))
     return state
