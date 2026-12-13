@@ -2,7 +2,7 @@
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Ume-Chika/tts_shuffle/blob/main/notebooks/01_voice_gacha.ipynb)
 
-認知シャッフル睡眠法（SDI）向けの音声生成・再生システム（BYOC: Google Colab + Google Drive + 静的PWA）。
+認知シャッフル睡眠法（SDI）向けの音声生成・再生システム（BYOC: Google Colab + ローカル保存・静的PWA）。
 
 ## 構成
 
@@ -14,7 +14,7 @@
 ## 使い方（参照音声ガチャ）
 
 1. 上記 **Open in Colab** からノートブックを開く（GPU: T4 / L4）。
-2. **セル1** で環境セットアップ（Google Drive 連携オフでも試用可能）。
+2. **セル1** で環境セットアップ（初回のみ約2分・Drive 権限不要）。
 3. **セル2〜4 をループ**: 性別・年齢・声域・雰囲気を選んで数本ずつ生成し、気に入った音声だけキープ箱へ保存。
 4. **セル5** でキープ箱に溜まった音声の A vs B トーナメントを行い、マスター参照音声（48kHz WAV）を確定。
 5. **セル6** でシャッフル単語の試し聴き（＋任意でPCへ直接ダウンロード）、**セル7** で GPU を解放。
