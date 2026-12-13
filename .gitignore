@@ -1,0 +1,13 @@
+docs_internal/
+AGENTS.md
+.DS_Store
+.env
+.env.*
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+dist/
+*.wav
+*.mp3
+*.m4a
