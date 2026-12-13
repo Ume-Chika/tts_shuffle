@@ -108,6 +108,16 @@ def load_runtime(checkpoint: str = "Aratako/Irodori-TTS-v5-Small") -> Any:
     )
 
 
+def _clear_cuda_cache() -> None:
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
 def run_gacha(
     runtime: Any,
     voice_caption: str | None,
@@ -147,6 +157,8 @@ def run_gacha(
         dur = round(n_samples / sr, 2)
         wav_file = out_path / f"{vid}.wav"
         save_wav(str(wav_file), audio, sr)
+        del res, audio
+        _clear_cuda_cache()
 
         items.append({
             "id": vid,
@@ -202,5 +214,7 @@ def preview_clone(
         res = runtime.synthesize(req)
         wav_file = out_path / f"{cid}.wav"
         save_wav(str(wav_file), res.audio, res.sample_rate)
+        del res
+        _clear_cuda_cache()
         outputs.append({"id": cid, "title": title, "wav_path": str(wav_file)})
     return outputs
