@@ -23,6 +23,7 @@ AGE_MAP = {
     "大人（20〜30代）": "大人の",
     "落ち着いた大人（30〜50代）": "落ち着いた大人の",
     "年配": "年配の",
+    "直接指定（下の custom_age を使用）": "__CUSTOM__",
     "指定しない": "",
 }
 PITCH_MAP = {
@@ -48,7 +49,7 @@ BREATH_MAP = {
     "指定しない": "",
 }
 STYLE_MAP = {
-    "穏やか・ほんわか（寝落ちおすすめ）": "感情の起伏を抑えた、穏やかでほんわかとした静かな語り口。一定のゆっくりしたペースで優しく話す。",
+    "穏やか・ほんわか": "感情の起伏を抑えた、穏やかでほんわかとした静かな語り口。一定のゆっくりしたペースで優しく話す。",
     "フラットな朗読": "感情の起伏を抑えた、落ち着いた淡々とした朗読。一定のペースで明瞭かつ穏やかに話す。",
     "静かで落ち着いた語り": "静かな部屋で穏やかに語りかけるような、力を抜いた落ち着いた話し方。一定のゆっくりしたペースで話す。",
     "指定しない": "",
@@ -61,8 +62,8 @@ def build_captions(
     pitch: str = "やや高め",
     impression: str = "かわいい・ほんわか",
     breathiness: str = "ほんのり息混じり",
-    style_tone: str = "穏やか・ほんわか（寝落ちおすすめ）",
-    custom_age_text: str = "",
+    style_tone: str = "穏やか・ほんわか",
+    custom_age: str = "",
     custom_voice_override: str = "",
     custom_style_override: str = "",
 ) -> tuple[str | None, str | None]:
@@ -71,7 +72,11 @@ def build_captions(
         voice_caption: str | None = custom_voice_override.strip()
     else:
         g = GENDER_MAP.get(gender, "")
-        a = f"{custom_age_text.strip()}の" if custom_age_text.strip() else AGE_MAP.get(age, "")
+        mapped_age = AGE_MAP.get(age, "")
+        if mapped_age == "__CUSTOM__":
+            a = f"{custom_age.strip()}の" if custom_age.strip() else ""
+        else:
+            a = mapped_age
         p = PITCH_MAP.get(pitch, "")
         imp = IMPRESSION_MAP.get(impression, "")
         br = BREATH_MAP.get(breathiness, "")

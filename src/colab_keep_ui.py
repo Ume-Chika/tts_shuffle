@@ -73,7 +73,7 @@ KP_DATA.forEach((it, idx) => {{
   card.className = "kp-card";
   card.id = "kp_c_" + it.id;
   card.innerHTML = `
-    <div class="kp-row"><strong>#${{idx + 1}} (${{it.id}})</strong><span style="font-size:0.75rem;color:#8c96a6;">seed: ${{it.seed}}</span></div>
+    <div class="kp-row"><strong>候補 #${{idx + 1}}</strong><span style="font-size:0.75rem;color:#8c96a6;">${{it.id}}</span></div>
     <audio id="kp_a_${{it.id}}" controls src="${{it.uri}}"></audio>
     <div class="kp-row">
       <button class="kp-btn kp-sub" onclick="kpPrev('${{it.id}}')">▶ 先頭{preview_sec}秒</button>
