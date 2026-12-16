@@ -38,17 +38,13 @@ def encode_preview_uri(wav_path: str | Path) -> str:
 
 def load_keep_pool(keep_dir: str | Path = "/content/keep_pool") -> list[dict[str, Any]]:
     index_file = Path(keep_dir) / "keep_pool.json"
-    if not index_file.exists():
-        return []
-    return json.loads(index_file.read_text(encoding="utf-8"))
+    return json.loads(index_file.read_text(encoding="utf-8")) if index_file.exists() else []
 
 
 def save_keep_pool(items: list[dict[str, Any]], keep_dir: str | Path = "/content/keep_pool") -> None:
     dest = Path(keep_dir)
     dest.mkdir(parents=True, exist_ok=True)
-    (dest / "keep_pool.json").write_text(
-        json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    (dest / "keep_pool.json").write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def export_keep_zip(keep_dir: str | Path = "/content/keep_pool", zip_path: str | Path = "/content/keep_pool_backup.zip") -> Path:
@@ -79,22 +75,20 @@ def import_keep_zip(zip_path: str | Path, keep_dir: str | Path = "/content/keep_
 
 
 def build_keep_picker_html(
-    items: list[dict[str, Any]],
-    current_keep_count: int = 0,
-    callback_name: str = "tts_shuffle.add_to_keep",
-    preview_sec: int = 6,
+    items: list[dict[str, Any]], current_keep_count: int = 0,
+    callback_name: str = "tts_shuffle.add_to_keep", preview_sec: int = 6,
 ) -> str:
     payload = [{"id": it["id"], "uri": encode_preview_uri(it["wav_path"])} for it in items]
     data_json = json.dumps(payload, ensure_ascii=False)
     return f"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="UTF-8"><style>
   .kp-wrap {{ font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif; background:#111318; color:#e8ecf1; padding:16px; border-radius:12px; max-width:860px; }}
-  .kp-head {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:0.9rem; color:#9aa4b2; }}
+  .kp-head,.kp-row {{ display:flex; justify-content:space-between; align-items:center; gap:8px; }}
+  .kp-head {{ margin-bottom:12px; font-size:0.9rem; color:#9aa4b2; }}
   .kp-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; margin-bottom:12px; }}
   .kp-card {{ background:#1a1f29; border:1px solid #2b3344; border-radius:10px; padding:12px; }}
   .kp-card.on {{ border-color:#4c8dff; background:#1b2538; }}
   .kp-card audio {{ width:100%; height:34px; margin:6px 0 8px; }}
-  .kp-row {{ display:flex; justify-content:space-between; align-items:center; gap:8px; }}
   .kp-btn {{ padding:7px 12px; border:none; border-radius:7px; font-weight:600; cursor:pointer; background:#2d6cdf; color:#fff; font-size:0.85rem; }}
   .kp-sub {{ background:#262e3f; color:#cfd8e8; }}
   .kp-chk {{ display:flex; align-items:center; gap:6px; font-size:0.86rem; cursor:pointer; user-select:none; }}
@@ -169,12 +163,8 @@ function kpSave() {{
 </script></body></html>"""
 
 
-def render_keep_picker(
-    batch_meta: dict[str, Any],
-    keep_dir: str | Path = "/content/keep_pool",
-) -> list[dict[str, Any]]:
+def render_keep_picker(batch_meta: dict[str, Any], keep_dir: str | Path = "/content/keep_pool") -> list[dict[str, Any]]:
     from IPython.display import HTML, JSON, display
-
     dest = Path(keep_dir)
     dest.mkdir(parents=True, exist_ok=True)
     items_by_id = {it["id"]: it for it in batch_meta["items"]}
@@ -182,8 +172,7 @@ def render_keep_picker(
 
     def _on_add(selected_ids: list[str]) -> Any:
         pool = load_keep_pool(dest)
-        existing = {x["id"] for x in pool}
-        added, skipped_cap = 0, False
+        existing, added, skipped_cap = {x["id"] for x in pool}, 0, False
         for vid in selected_ids:
             if vid in existing or vid not in items_by_id:
                 continue
@@ -203,11 +192,9 @@ def render_keep_picker(
 
     try:
         from google.colab import output  # type: ignore
-
         output.register_callback(cb_name, _on_add)
     except ImportError:
         pass
-
     current = load_keep_pool(dest)
     display(HTML(build_keep_picker_html(batch_meta["items"], len(current), callback_name=cb_name)))
     return current

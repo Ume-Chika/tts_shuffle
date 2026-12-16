@@ -11,11 +11,8 @@ from src.colab_keep_ui import encode_preview_uri
 
 
 def build_tournament_html(
-    items: list[dict[str, Any]],
-    select_cb: str = "tts_shuffle.select_master",
-    audio_cb: str = "tts_shuffle.get_audio",
-    on_demand: bool = True,
-    preview_sec: int = 6,
+    items: list[dict[str, Any]], select_cb: str = "tts_shuffle.select_master",
+    audio_cb: str = "tts_shuffle.get_audio", on_demand: bool = True, preview_sec: int = 6,
 ) -> str:
     """ブラインド A vs B トーナメント HTML を生成（on_demand=True で音声埋め込みゼロ）。"""
     ids_json = json.dumps([it["id"] for it in items], ensure_ascii=False)
@@ -43,24 +40,8 @@ def build_tournament_html(
   <div class="ts-bar"><div class="ts-fill" id="ts-fill"></div></div>
   <div id="ts-arena">
     <div class="ts-pair">
-      <div class="ts-card">
-        <h3>候補 A <span id="ts-la" style="color:#8c96a6;font-size:0.8rem"></span></h3>
-        <audio id="ts-aa" controls></audio>
-        <div class="ts-row">
-          <button class="ts-btn ts-sub" onclick="tsPreview('A')">▶ 先頭{preview_sec}秒</button>
-          <button class="ts-btn" onclick="tsPick('A')">A が好み</button>
-          <button class="ts-btn ts-ok" onclick="tsLock('A')">即決定</button>
-        </div>
-      </div>
-      <div class="ts-card">
-        <h3>候補 B <span id="ts-lb" style="color:#8c96a6;font-size:0.8rem"></span></h3>
-        <audio id="ts-ab" controls></audio>
-        <div class="ts-row">
-          <button class="ts-btn ts-sub" onclick="tsPreview('B')">▶ 先頭{preview_sec}秒</button>
-          <button class="ts-btn" onclick="tsPick('B')">B が好み</button>
-          <button class="ts-btn ts-ok" onclick="tsLock('B')">即決定</button>
-        </div>
-      </div>
+      <div class="ts-card"><h3>候補 A <span id="ts-la" style="color:#8c96a6;font-size:0.8rem"></span></h3><audio id="ts-aa" controls></audio><div class="ts-row"><button class="ts-btn ts-sub" onclick="tsPreview('A')">▶ 先頭{preview_sec}秒</button><button class="ts-btn" onclick="tsPick('A')">A が好み</button><button class="ts-btn ts-ok" onclick="tsLock('A')">即決定</button></div></div>
+      <div class="ts-card"><h3>候補 B <span id="ts-lb" style="color:#8c96a6;font-size:0.8rem"></span></h3><audio id="ts-ab" controls></audio><div class="ts-row"><button class="ts-btn ts-sub" onclick="tsPreview('B')">▶ 先頭{preview_sec}秒</button><button class="ts-btn" onclick="tsPick('B')">B が好み</button><button class="ts-btn ts-ok" onclick="tsLock('B')">即決定</button></div></div>
     </div>
     <div class="ts-row">
       <button class="ts-btn ts-sub" onclick="tsUndo()">← 1試合戻る</button>
@@ -163,45 +144,29 @@ tsRender();
 
 
 def render_colab_tournament(
-    meta: dict[str, Any],
-    save_dir: str | Path = "/content/reference_voices",
-    reference_name: str = "reference_voice",
-    on_select: Callable[[Path, dict[str, Any]], None] | None = None,
+    meta: dict[str, Any], save_dir: str | Path = "/content/reference_voices",
+    reference_name: str = "reference_voice", on_select: Callable[[Path, dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Colab 上でオンデマンド型トーナメントUIを表示し、確定結果を参照音声WAVで保存する。"""
     from IPython.display import HTML, JSON, display
-
     state: dict[str, Any] = {"selected_id": None, "reference_wav": None}
     items_by_id = {it["id"]: it for it in meta["items"]}
     dest_dir = Path(save_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    select_cb = "tts_shuffle.select_reference"
-    audio_cb = "tts_shuffle.get_audio"
+    select_cb, audio_cb = "tts_shuffle.select_reference", "tts_shuffle.get_audio"
 
     def _on_get_audio(vid: str) -> Any:
         item = items_by_id.get(vid)
-        uri = encode_preview_uri(item["wav_path"]) if item else ""
-        return JSON({"id": vid, "uri": uri})
+        return JSON({"id": vid, "uri": encode_preview_uri(item["wav_path"]) if item else ""})
 
     def _on_select(winner_id: str) -> None:
         item = items_by_id[winner_id]
-        dst_wav = dest_dir / f"{reference_name}.wav"
-        dst_meta = dest_dir / f"{reference_name}.json"
+        dst_wav, dst_meta = dest_dir / f"{reference_name}.wav", dest_dir / f"{reference_name}.json"
         shutil.copy2(item["wav_path"], dst_wav)
-        dst_meta.write_text(
-            json.dumps(
-                {
-                    **item,
-                    "voice_caption": item.get("voice_caption") or meta.get("voice_caption"),
-                    "style_caption": item.get("style_caption") or meta.get("style_caption"),
-                },
-                ensure_ascii=False,
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-        state["selected_id"] = winner_id
-        state["reference_wav"] = str(dst_wav)
+        meta_out = {**item, "voice_caption": item.get("voice_caption") or meta.get("voice_caption"),
+                    "style_caption": item.get("style_caption") or meta.get("style_caption")}
+        dst_meta.write_text(json.dumps(meta_out, ensure_ascii=False, indent=2), encoding="utf-8")
+        state.update({"selected_id": winner_id, "reference_wav": str(dst_wav)})
         print(f"[reference] 保存完了: {dst_wav} / 元ID: {winner_id}")
         if on_select:
             on_select(dst_wav, item)
@@ -209,12 +174,10 @@ def render_colab_tournament(
     is_colab = False
     try:
         from google.colab import output  # type: ignore
-
         output.register_callback(audio_cb, _on_get_audio)
         output.register_callback(select_cb, _on_select)
         is_colab = True
     except ImportError:
         pass
-
     display(HTML(build_tournament_html(meta["items"], select_cb=select_cb, audio_cb=audio_cb, on_demand=is_colab)))
     return state
